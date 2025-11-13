@@ -1,67 +1,208 @@
-# Payload Blank Template
+# PayloadCMS Upload field `hasMany` bug
 
-This template comes configured with the bare minimum to get started on anything you need.
+This repository captures a minimal reproduction of an issue we are seeing with PayloadCMS `v3.63.0` when using an `upload` field configured with `hasMany: true`. The same configuration works when the field type is changed to `relationship`, which led us to believe the problem is isolated to the `upload` implementation.
 
-## Quick start
+## Issue Overview
 
-This template can be deployed directly from our Cloud hosting and it will setup MongoDB and cloud S3 object storage for media.
+- **What should happen:** It should be possible to append files to a `hasMany` upload field over multiple save operations.
+- **What actually happens:** The first save (with one or more files) succeeds. Any subsequent attempt to add additional files fails and the document cannot be saved. Switching the field to a plain `relationship` (still `hasMany: true`) resolves the problem immediately.
 
-## Quick Start - local setup
+## Environment
 
-To spin up this template locally, follow these steps:
+```
+Binaries:
+  Node: 24.11.1
+  npm: 11.6.2
+  Yarn: 1.22.22
+  pnpm: 10.7.0
+Relevant Packages:
+  payload: 3.63.0
+  next: 15.4.7
+  @payloadcms/db-postgres: 3.63.0
+  @payloadcms/drizzle: 3.63.0
+  @payloadcms/graphql: 3.63.0
+  @payloadcms/next/utilities: 3.63.0
+  @payloadcms/richtext-lexical: 3.63.0
+  @payloadcms/translations: 3.63.0
+  @payloadcms/ui/shared: 3.63.0
+  react: 19.1.0
+  react-dom: 19.1.0
+```
 
-### Clone
+## Repository Contents
 
-After you click the `Deploy` button above, you'll want to have standalone copy of this repo on your machine. If you've already cloned this repo, skip to [Development](#development).
+The only application changes required to surface the bug live in `src/collections/Pages.ts`, where the `gallery` field is defined as an `upload` with `hasMany: true`. You can see those changes in the latest commit.
 
-### Development
+```ts
+{
+  name: 'gallery',
+  type: 'upload',
+  relationTo: 'media',
+  hasMany: true,
+}
+```
 
-1. First [clone the repo](#clone) if you have not done so already
-2. `cd my-project && cp .env.example .env` to copy the example environment variables. You'll need to add the `MONGODB_URI` from your Cloud project to your `.env` if you want to use S3 storage and the MongoDB database that was created for you.
+## Reproduction Steps
 
-3. `pnpm install && pnpm dev` to install dependencies and start the dev server
-4. open `http://localhost:3000` to open the app in your browser
+This repository is ready to share with the PayloadCMS team. Point it at any Postgres database, follow the reproduction steps, and the bug should appear immediately.
 
-That's it! Changes made in `./src` will be reflected in your app. Follow the on-screen instructions to login and create your first admin user. Then check out [Production](#production) once you're ready to build and serve your app, and [Deployment](#deployment) when you're ready to go live.
+1. Create a new admin user and log in.
+2. Navigate to the `Pages` collection and add a new page.
+3. In the `gallery` field, upload one or more files. Save the document — this succeeds.
+4. Edit the same page again. Try to add another file to `gallery` (while leaving the existing entries intact).
+5. Payload now throws an error instead of accepting the additional upload.
 
-#### Docker (Optional)
+> **Note:** If you edit `Pages.ts` to change the field to a plain `relationship` (still `hasMany: true`), repeating the steps above works without issue.
 
-If you prefer to use Docker for local development instead of a local MongoDB instance, the provided docker-compose.yml file can be used.
+## Expected Behaviour
 
-To do so, follow these steps:
+Multiple upload operations against the same document should merge cleanly — previously uploaded files must remain attached, and new ones should be added without triggering a server error.
 
-- Modify the `MONGODB_URI` in your `.env` file to `mongodb://127.0.0.1/<dbname>`
-- Modify the `docker-compose.yml` file's `MONGODB_URI` to match the above `<dbname>`
-- Run `docker-compose up` to start the database, optionally pass `-d` to run in the background.
+## Actual Behaviour
 
-## How it works
+The second upload attempt consistently fails with a 500 response from the API, leaving the document unchanged.
 
-The Payload config is tailored specifically to the needs of most websites. It is pre-configured in the following ways:
+## Error Output
 
-### Collections
+- The admin UI shows the red Next.js toast “Issue” with the following:
 
-See the [Collections](https://payloadcms.com/docs/configuration/collections) docs for details on how to extend this functionality.
+```
+Error: An empty string ("") was passed to the src attribute. This may cause the browser to download the whole page again over the network. To fix this, either do not render the element at all or pass null to src instead of an empty string.
+    at createConsoleError (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/next-devtools/shared/console-error.js:23:71)
+    at handleConsoleError (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/next-devtools/userspace/app/errors/use-error-handler.js:45:54)
+    at console.error (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/next-devtools/userspace/app/errors/intercept-console-error.js:50:57)
+    at setProp (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:17785:25)
+    at updateProperties (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:18880:19)
+    at commitUpdate (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:19901:7)
+    at runWithFiberInDEV (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:873:30)
+    at commitHostUpdate (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:12682:9)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13808:13)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13791:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13575:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13791:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13791:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13575:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13791:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13575:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13791:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13575:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13791:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:14043:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13575:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:14043:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:14043:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:14043:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:14043:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13575:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13575:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13791:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+    at commitMutationEffectsOnFiber (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13575:11)
+    at recursivelyTraverseMutationEffects (webpack-internal:///(app-pages-browser)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.development.js:13563:11)
+```
 
-- #### Users (Authentication)
+- The failing network request is `POST /api/media` and it responds with **HTTP 500**.
+- The server console surfaces the matching 500 error for that request (the log includes the stack trace for the failing `gallery` field update). Terminal output:
 
-  Users are auth-enabled collections that have access to the admin panel.
-
-  For additional help, see the official [Auth Example](https://github.com/payloadcms/payload/tree/main/examples/auth) or the [Authentication](https://payloadcms.com/docs/authentication/overview#authentication-overview) docs.
-
-- #### Media
-
-  This is the uploads enabled collection. It features pre-configured sizes, focal point and manual resizing to help you manage your pictures.
-
-### Docker
-
-Alternatively, you can use [Docker](https://www.docker.com) to spin up this template locally. To do so, follow these steps:
-
-1. Follow [steps 1 and 2 from above](#development), the docker-compose file will automatically use the `.env` file in your project root
-1. Next run `docker-compose up`
-1. Follow [steps 4 and 5 from above](#development) to login and create your first admin user
-
-That's it! The Docker instance will help you get up and running quickly while also standardizing the development environment across your teams.
-
-## Questions
-
-If you have any issues or questions, reach out to us on [Discord](https://discord.com/invite/payload) or start a [GitHub discussion](https://github.com/payloadcms/payload/discussions).
+```bash
+[17:34:27] ERROR: Failed query: select count(*) from "media" where "media"."id" in ($1, $2)
+params: [object Object],1
+  err: {
+    "type": "DrizzleQueryError",
+    "message": "Failed query: select count(*) from \"media\" where \"media\".\"id\" in ($1, $2)\nparams: [object Object],1: invalid input syntax for type integer: \"{\"relationTo\":\"media\",\"value\":\"2\"}\"",
+    "stack":
+        Error: Failed query: select count(*) from "media" where "media"."id" in ($1, $2)
+        params: [object Object],1
+            at NodePgPreparedQuery.queryWithCache (file:///Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/drizzle-orm@0.44.6_@types+pg@8.10.2_pg@8.16.3/node_modules/drizzle-orm/pg-core/session.js:41:15)
+            at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+            at async file:///Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/drizzle-orm@0.44.6_@types+pg@8.10.2_pg@8.16.3/node_modules/drizzle-orm/node-postgres/session.js:117:22
+            at async Object.countDistinct (file:///Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/@payloadcms+drizzle@3.63.0_@types+pg@8.10.2_payload@3.63.0_graphql@16.12.0_typescript@5.7.3__pg@8.16.3/node_modules/@payloadcms/drizzle/dist/postgres/countDistinct.js:5:29)
+            at async find (file:///Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/@payloadcms+drizzle@3.63.0_@types+pg@8.10.2_payload@3.63.0_graphql@16.12.0_typescript@5.7.3__pg@8.16.3/node_modules/@payloadcms/drizzle/dist/find/findMany.js:101:21)
+            at async findOperation (file:///Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/payload@3.63.0_graphql@16.12.0_typescript@5.7.3/node_modules/payload/dist/collections/operations/find.js:131:22)
+            at async findHandler (file:///Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/payload@3.63.0_graphql@16.12.0_typescript@5.7.3/node_modules/payload/dist/collections/endpoints/find.js:9:20)
+            at async handleEndpoints (file:///Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/payload@3.63.0_graphql@16.12.0_typescript@5.7.3/node_modules/payload/dist/utilities/handleEndpoints.js:189:26)
+            at async handleEndpoints (file:///Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/payload@3.63.0_graphql@16.12.0_typescript@5.7.3/node_modules/payload/dist/utilities/handleEndpoints.js:87:26)
+            at async eval (webpack-internal:///(rsc)/./node_modules/.pnpm/@payloadcms+next@3.63.0_@types+react@19.1.8_graphql@16.12.0_monaco-editor@0.54.0_next@1_586d12eb154d67305d3c15ed71b4ae01/node_modules/@payloadcms/next/dist/routes/rest/index.js:30:20)
+            at async AppRouteRouteModule.do (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/next-server/app-route.runtime.dev.js:5:38782)
+            at async AppRouteRouteModule.handle (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/next-server/app-route.runtime.dev.js:5:45984)
+            at async responseGenerator (webpack-internal:///(rsc)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/build/webpack/loaders/next-app-loader/index.js?name=app%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute&page=%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute&appPaths=&pagePath=private-next-app-dir%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute.ts&appDir=%2FUsers%2Fgyozo%2FDownloads%2Fpayloadcms-upload-hasmany-bug%2Fsrc%2Fapp&pageExtensions=tsx&pageExtensions=ts&pageExtensions=jsx&pageExtensions=js&rootDir=%2FUsers%2Fgyozo%2FDownloads%2Fpayloadcms-upload-hasmany-bug&isDev=true&tsconfigPath=tsconfig.json&basePath=&assetPrefix=&nextConfigOutput=&preferredRegion=&middlewareConfig=e30%3D&isGlobalNotFoundEnabled=!:206:38)
+            at async AppRouteRouteModule.handleResponse (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/next-server/app-route.runtime.dev.js:1:183692)
+            at async handleResponse (webpack-internal:///(rsc)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/build/webpack/loaders/next-app-loader/index.js?name=app%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute&page=%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute&appPaths=&pagePath=private-next-app-dir%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute.ts&appDir=%2FUsers%2Fgyozo%2FDownloads%2Fpayloadcms-upload-hasmany-bug%2Fsrc%2Fapp&pageExtensions=tsx&pageExtensions=ts&pageExtensions=jsx&pageExtensions=js&rootDir=%2FUsers%2Fgyozo%2FDownloads%2Fpayloadcms-upload-hasmany-bug&isDev=true&tsconfigPath=tsconfig.json&basePath=&assetPrefix=&nextConfigOutput=&preferredRegion=&middlewareConfig=e30%3D&isGlobalNotFoundEnabled=!:268:32)
+            at async handler (webpack-internal:///(rsc)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/build/webpack/loaders/next-app-loader/index.js?name=app%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute&page=%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute&appPaths=&pagePath=private-next-app-dir%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute.ts&appDir=%2FUsers%2Fgyozo%2FDownloads%2Fpayloadcms-upload-hasmany-bug%2Fsrc%2Fapp&pageExtensions=tsx&pageExtensions=ts&pageExtensions=jsx&pageExtensions=js&rootDir=%2FUsers%2Fgyozo%2FDownloads%2Fpayloadcms-upload-hasmany-bug&isDev=true&tsconfigPath=tsconfig.json&basePath=&assetPrefix=&nextConfigOutput=&preferredRegion=&middlewareConfig=e30%3D&isGlobalNotFoundEnabled=!:320:13)
+            at async doRender (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/base-server.js:1592:34)
+            at async DevServer.renderToResponseWithComponentsImpl (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/base-server.js:1934:13)
+            at async DevServer.renderPageComponent (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/base-server.js:2400:24)
+            at async DevServer.renderToResponseImpl (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/base-server.js:2440:32)
+            at async DevServer.pipeImpl (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/base-server.js:1035:25)
+            at async NextNodeServer.handleCatchallRenderRequest (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/next-server.js:393:17)
+            at async DevServer.handleRequestImpl (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/base-server.js:925:17)
+            at async /Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/dev/next-dev-server.js:398:20
+            at async Span.traceAsyncFn (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/trace/trace.js:157:20)
+            at async DevServer.handleRequest (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/dev/next-dev-server.js:394:24)
+            at async invokeRender (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/lib/router-server.js:239:21)
+            at async handleRequest (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/lib/router-server.js:436:24)
+            at async requestHandlerImpl (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/lib/router-server.js:464:13)
+            at async Server.requestListener (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/lib/start-server.js:218:13)
+        caused by: error: invalid input syntax for type integer: "{"relationTo":"media","value":"2"}"
+            at /Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/pg-pool@3.10.1_pg@8.16.3/node_modules/pg-pool/index.js:45:11
+            at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+            at async file:///Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/drizzle-orm@0.44.6_@types+pg@8.10.2_pg@8.16.3/node_modules/drizzle-orm/node-postgres/session.js:124:18
+            at async NodePgPreparedQuery.queryWithCache (file:///Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/drizzle-orm@0.44.6_@types+pg@8.10.2_pg@8.16.3/node_modules/drizzle-orm/pg-core/session.js:39:16)
+            at async file:///Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/drizzle-orm@0.44.6_@types+pg@8.10.2_pg@8.16.3/node_modules/drizzle-orm/node-postgres/session.js:117:22
+            at async Object.countDistinct (file:///Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/@payloadcms+drizzle@3.63.0_@types+pg@8.10.2_payload@3.63.0_graphql@16.12.0_typescript@5.7.3__pg@8.16.3/node_modules/@payloadcms/drizzle/dist/postgres/countDistinct.js:5:29)
+            at async find (file:///Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/@payloadcms+drizzle@3.63.0_@types+pg@8.10.2_payload@3.63.0_graphql@16.12.0_typescript@5.7.3__pg@8.16.3/node_modules/@payloadcms/drizzle/dist/find/findMany.js:101:21)
+            at async findOperation (file:///Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/payload@3.63.0_graphql@16.12.0_typescript@5.7.3/node_modules/payload/dist/collections/operations/find.js:131:22)
+            at async findHandler (file:///Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/payload@3.63.0_graphql@16.12.0_typescript@5.7.3/node_modules/payload/dist/collections/endpoints/find.js:9:20)
+            at async handleEndpoints (file:///Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/payload@3.63.0_graphql@16.12.0_typescript@5.7.3/node_modules/payload/dist/utilities/handleEndpoints.js:189:26)
+            at async handleEndpoints (file:///Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/payload@3.63.0_graphql@16.12.0_typescript@5.7.3/node_modules/payload/dist/utilities/handleEndpoints.js:87:26)
+            at async eval (webpack-internal:///(rsc)/./node_modules/.pnpm/@payloadcms+next@3.63.0_@types+react@19.1.8_graphql@16.12.0_monaco-editor@0.54.0_next@1_586d12eb154d67305d3c15ed71b4ae01/node_modules/@payloadcms/next/dist/routes/rest/index.js:30:20)
+            at async AppRouteRouteModule.do (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/next-server/app-route.runtime.dev.js:5:38782)
+            at async AppRouteRouteModule.handle (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/next-server/app-route.runtime.dev.js:5:45984)
+            at async responseGenerator (webpack-internal:///(rsc)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/build/webpack/loaders/next-app-loader/index.js?name=app%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute&page=%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute&appPaths=&pagePath=private-next-app-dir%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute.ts&appDir=%2FUsers%2Fgyozo%2FDownloads%2Fpayloadcms-upload-hasmany-bug%2Fsrc%2Fapp&pageExtensions=tsx&pageExtensions=ts&pageExtensions=jsx&pageExtensions=js&rootDir=%2FUsers%2Fgyozo%2FDownloads%2Fpayloadcms-upload-hasmany-bug&isDev=true&tsconfigPath=tsconfig.json&basePath=&assetPrefix=&nextConfigOutput=&preferredRegion=&middlewareConfig=e30%3D&isGlobalNotFoundEnabled=!:206:38)
+            at async AppRouteRouteModule.handleResponse (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/compiled/next-server/app-route.runtime.dev.js:1:183692)
+            at async handleResponse (webpack-internal:///(rsc)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/build/webpack/loaders/next-app-loader/index.js?name=app%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute&page=%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute&appPaths=&pagePath=private-next-app-dir%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute.ts&appDir=%2FUsers%2Fgyozo%2FDownloads%2Fpayloadcms-upload-hasmany-bug%2Fsrc%2Fapp&pageExtensions=tsx&pageExtensions=ts&pageExtensions=jsx&pageExtensions=js&rootDir=%2FUsers%2Fgyozo%2FDownloads%2Fpayloadcms-upload-hasmany-bug&isDev=true&tsconfigPath=tsconfig.json&basePath=&assetPrefix=&nextConfigOutput=&preferredRegion=&middlewareConfig=e30%3D&isGlobalNotFoundEnabled=!:268:32)
+            at async handler (webpack-internal:///(rsc)/./node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/build/webpack/loaders/next-app-loader/index.js?name=app%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute&page=%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute&appPaths=&pagePath=private-next-app-dir%2F(payload)%2Fapi%2F%5B...slug%5D%2Froute.ts&appDir=%2FUsers%2Fgyozo%2FDownloads%2Fpayloadcms-upload-hasmany-bug%2Fsrc%2Fapp&pageExtensions=tsx&pageExtensions=ts&pageExtensions=jsx&pageExtensions=js&rootDir=%2FUsers%2Fgyozo%2FDownloads%2Fpayloadcms-upload-hasmany-bug&isDev=true&tsconfigPath=tsconfig.json&basePath=&assetPrefix=&nextConfigOutput=&preferredRegion=&middlewareConfig=e30%3D&isGlobalNotFoundEnabled=!:320:13)
+            at async doRender (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/base-server.js:1592:34)
+            at async DevServer.renderToResponseWithComponentsImpl (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/base-server.js:1934:13)
+            at async DevServer.renderPageComponent (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/base-server.js:2400:24)
+            at async DevServer.renderToResponseImpl (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/base-server.js:2440:32)
+            at async DevServer.pipeImpl (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/base-server.js:1035:25)
+            at async NextNodeServer.handleCatchallRenderRequest (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/next-server.js:393:17)
+            at async DevServer.handleRequestImpl (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/base-server.js:925:17)
+            at async /Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/dev/next-dev-server.js:398:20
+            at async Span.traceAsyncFn (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/trace/trace.js:157:20)
+            at async DevServer.handleRequest (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/dev/next-dev-server.js:394:24)
+            at async invokeRender (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/lib/router-server.js:239:21)
+            at async handleRequest (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/lib/router-server.js:436:24)
+            at async requestHandlerImpl (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/lib/router-server.js:464:13)
+            at async Server.requestListener (/Users/gyozo/Downloads/payloadcms-upload-hasmany-bug/node_modules/.pnpm/next@15.4.7_@babel+core@7.28.5_@playwright+test@1.56.1_react-dom@19.1.0_react@19.1.0__react@19.1.0_sass@1.77.4/node_modules/next/dist/server/lib/start-server.js:218:13)
+    "query": "select count(*) from \"media\" where \"media\".\"id\" in ($1, $2)",
+    "params": [
+      {
+        "relationTo": "media",
+        "value": "2"
+      },
+      "1"
+    ]
+  }
+POST /api/media 500 in 18ms
+```
